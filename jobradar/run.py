@@ -81,6 +81,7 @@ def main(argv=None):
     started = store.now()
     fetched = kept = errors = 0
     new_jobs, ok_boards = [], set()
+    err_by_ats: dict[str, list[str]] = {}
 
     with ThreadPoolExecutor(max_workers=cfg["run"]["workers"]) as pool:
         futs = {pool.submit(fetch_board, b): b for b in boards}
@@ -90,6 +91,8 @@ def main(argv=None):
                 jobs = fut.result()
             except Exception as e:  # one broken board never stops the scan
                 errors += 1
+                msg = f"{type(e).__name__}: {str(e)[:160]}"
+                err_by_ats.setdefault(b["ats"], []).append(f'{b.get("company")}: {msg}')
                 if cfg["run"].get("verbose"):
                     print(f'  ! {b["ats"]} {b.get("company")}: {e}', file=sys.stderr)
                 continue
@@ -129,6 +132,19 @@ def main(argv=None):
                 (started, store.now(), len(boards), errors, fetched, kept, len(new_jobs)))
     con.commit()
     shown = dashboard.render(con, str(ROOT / cfg["paths"]["dashboard"]), len(boards), cfg)
+    if err_by_ats:
+        totals = {}
+        for bd in boards:
+            totals[bd["ats"]] = totals.get(bd["ats"], 0) + 1
+        print("errors by job system:")
+        for ats, errs in sorted(err_by_ats.items(), key=lambda kv: -len(kv[1])):
+            print(f"  {ats}: {len(errs)}/{totals.get(ats, 0)} failed")
+            kinds = {}
+            for e in errs:
+                k = e.split(": ", 1)[1][:90]
+                kinds[k] = kinds.get(k, 0) + 1
+            for k, n in sorted(kinds.items(), key=lambda kv: -kv[1])[:4]:
+                print(f"     {n} x {k}")
     print(f"boards {len(boards)} | errors {errors} | postings {fetched} | fitting {kept} | new {len(new_jobs)} | on dashboard {shown}")
 
     if not args.no_email:
