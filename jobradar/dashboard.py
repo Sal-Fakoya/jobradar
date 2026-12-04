@@ -146,8 +146,7 @@ render();
 
 
 def render(con, out_path: str, boards: int, cfg: dict | None = None):
-    from .playbook import ensure_column
-    ensure_column(con)
+    has_pb = "playbook" in {r[1] for r in con.execute("PRAGMA table_info(jobs)")}
     if not boards:
         r = con.execute("SELECT boards FROM runs ORDER BY started DESC LIMIT 1").fetchone()
         boards = r[0] if r else 0
@@ -164,7 +163,7 @@ def render(con, out_path: str, boards: int, cfg: dict | None = None):
             "score": r["score"] or 0, "matched": json.loads(r["matched"] or "[]"),
             "missing": json.loads(r["missing"] or "[]"), "first_seen": r["first_seen"],
             "date": posted_date(r["posted"], r["first_seen"]),
-            "playbook": json.loads(r["playbook"]) if r["playbook"] else None,
+            "playbook": json.loads(r["playbook"]) if has_pb and r["playbook"] else None,
             "snippet": desc[:700] + ("..." if len(desc) > 700 else ""),
         })
     html = (TEMPLATE.replace("__DATA__", json.dumps(data).replace("</", "<\\/"))
@@ -181,5 +180,5 @@ if __name__ == "__main__":
     from . import store
     root = Path(__file__).resolve().parent.parent
     cfg = tomllib.loads((root / "config.toml").read_text())
-    con = store.connect(str(root / cfg["paths"]["database"]))
+    con = store.connect(str(root / cfg["paths"]["database"]), readonly=True)
     print("dashboard rebuilt with", render(con, str(root / cfg["paths"]["dashboard"]), 0, cfg), "roles")

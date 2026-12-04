@@ -25,9 +25,16 @@ def now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def connect(path: str) -> sqlite3.Connection:
-    con = sqlite3.connect(path)
+def connect(path: str, readonly: bool = False) -> sqlite3.Connection:
+    """readonly=True never takes a write lock, so it works while a scan is running."""
+    from pathlib import Path
+    if readonly:
+        con = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+        con.row_factory = sqlite3.Row
+        return con
+    con = sqlite3.connect(path, timeout=30)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA journal_mode=WAL")  # lets the dashboard read during a scan
     con.executescript(SCHEMA)
     return con
 
