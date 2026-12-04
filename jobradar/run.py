@@ -12,6 +12,7 @@ import json
 import os
 import smtplib
 import sys
+import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from email.message import EmailMessage
@@ -27,7 +28,9 @@ SLOW_ATS = {"workday", "oracle", "eightfold"}  # shared hosts that rate-limit pe
 
 
 def board_key(b) -> str:
-    return f'{b["ats"]}:' + (b.get("slug") or b.get("domain") or f'{b.get("tenant")}/{b.get("site")}')
+    if b.get("slug") or b.get("domain"):
+        return f'{b["ats"]}:{b.get("slug") or b.get("domain")}'
+    return f'{b["ats"]}:{b.get("tenant") or b.get("host")}/{b.get("site")}'
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -87,6 +90,29 @@ def main(argv=None):
     if args.limit:
         boards = boards[: args.limit]
 
+    # Slow boards (Workday etc.) get a time budget per run. Priority companies and boards
+    # that have had fitting roles go first, then the least recently checked, so every
+    # board is covered over a few runs.
+    state_path = ROOT / "data" / "board_state.json"
+    state = json.loads(state_path.read_text()) if state_path.exists() else {}
+    priority = [p.lower() for p in cfg["run"].get("priority_companies", [])]
+
+    def slow_rank(b):
+        st = state.get(board_key(b), {})
+        name = (b.get("company") or "").lower()
+        urgent = any(p in name for p in priority) or st.get("fits", 0) > 0
+        return (0 if urgent else 1, st.get("last_ok", ""))
+
+    fast = [b for b in boards if b["ats"] not in SLOW_ATS]
+    slow = sorted((b for b in boards if b["ats"] in SLOW_ATS), key=slow_rank)
+    budget = float(os.environ.get("JOBRADAR_SLOW_MINUTES") or cfg["run"].get("slow_minutes", 0)) * 60
+    slow_deadline = time.monotonic() + budget if budget else float("inf")
+
+    def fetch_slow(b):
+        if time.monotonic() > slow_deadline:
+            return None  # out of time this run; picked up first next run
+        return fetch_board(b)
+
     f = cfg["filters"]
     con = store.connect(str(ROOT / cfg["paths"]["database"]))
     started = store.now()
@@ -95,10 +121,13 @@ def main(argv=None):
     err_by_ats: dict[str, list[str]] = {}
 
     newly_dead = set()
+    skipped = 0
+    fits_by_board: dict[str, int] = {}
     fast_pool = ThreadPoolExecutor(max_workers=cfg["run"]["workers"])
     slow_pool = ThreadPoolExecutor(max_workers=cfg["run"].get("slow_workers", 3))
     with fast_pool, slow_pool:
-        futs = {(slow_pool if b["ats"] in SLOW_ATS else fast_pool).submit(fetch_board, b): b for b in boards}
+        futs = {slow_pool.submit(fetch_slow, b): b for b in slow}
+        futs.update({fast_pool.submit(fetch_board, b): b for b in fast})
         for i, fut in enumerate(as_completed(futs), 1):
             b = futs[fut]
             try:
@@ -118,7 +147,11 @@ def main(argv=None):
                 if cfg["run"].get("verbose"):
                     print(f'  ! {b["ats"]} {b.get("company")}: {e}', file=sys.stderr)
                 continue
+            if jobs is None:
+                skipped += 1
+                continue
             ok_boards.add(f'{b["ats"]}|{b.get("company") or b.get("slug") or b.get("tenant")}')
+            fits_by_board[board_key(b)] = 0
             fetched += len(jobs)
             for job in jobs:
                 tags = classify(job)
@@ -127,12 +160,19 @@ def main(argv=None):
                 if f["us_only"] and not tags["us"]:
                     continue
                 kept += 1
+                fits_by_board[board_key(b)] += 1
                 if store.upsert(con, job, tags, started):
                     new_jobs.append(dict(job, **tags))
             if i % 200 == 0:
                 print(f"  {i}/{len(boards)} boards, {kept} fitting roles so far")
                 con.commit()
 
+    for k, n in fits_by_board.items():
+        state[k] = {"last_ok": started, "fits": n}
+    state_path.parent.mkdir(exist_ok=True)
+    state_path.write_text(json.dumps(state, indent=0, sort_keys=True))
+    if skipped:
+        print(f"{skipped} slow boards left for the next run (time budget reached)")
     if newly_dead:
         dead_path.parent.mkdir(exist_ok=True)
         dead_path.write_text(json.dumps(sorted(dead | newly_dead), indent=1))
@@ -171,7 +211,7 @@ def main(argv=None):
                 kinds[k] = kinds.get(k, 0) + 1
             for k, n in sorted(kinds.items(), key=lambda kv: -kv[1])[:4]:
                 print(f"     {n} x {k}")
-    print(f"boards {len(boards)} | errors {errors} | postings {fetched} | fitting {kept} | new {len(new_jobs)} | on dashboard {shown}")
+    print(f"boards {len(boards) - skipped} | errors {errors} | postings {fetched} | fitting {kept} | new {len(new_jobs)} | on dashboard {shown}")
 
     if not args.no_email:
         a = cfg["alerts"]

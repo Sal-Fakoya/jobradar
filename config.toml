@@ -22,6 +22,12 @@ path = "resume.pdf"    # local runs: resume.pdf or resume.txt in this folder. On
 [run]
 workers = 24
 slow_workers = 3       # Workday/Oracle/Eightfold rate-limit hard; keep this low
+slow_minutes = 0       # time budget in minutes for those boards per run (0 = no limit). GitHub uses 30.
+# Always checked first among the slow boards
+priority_companies = ["Capital One", "JPMorgan", "Bank of America", "Deloitte", "Netflix", "Accenture",
+                      "AT&T", "Toyota", "Texas Instruments", "NielsenIQ", "Circana", "Epsilon", "McKinsey",
+                      "Boston Consulting", "Bain", "Wells Fargo", "Goldman", "Morgan Stanley", "American Express",
+                      "Citi", "Mastercard", "Visa", "State Farm", "USAA", "Charles Schwab", "Fidelity"]
 verbose = false
 
 [paths]

@@ -32,14 +32,14 @@ RETRY_STATUS = {429, 502, 503, 504}
 
 def _request(method, url, **kw):
     """HTTP with polite retries: on 429/5xx, wait (Retry-After if given, else backoff) and try again."""
-    for attempt in range(5):
+    for attempt in range(4):
         r = session.request(method, url, timeout=TIMEOUT, **kw)
-        if r.status_code in RETRY_STATUS and attempt < 4:
+        if r.status_code in RETRY_STATUS and attempt < 3:
             try:
                 wait = float(r.headers.get("Retry-After", ""))
             except ValueError:
                 wait = 3 * 2 ** attempt
-            time.sleep(min(wait, 60) + random.uniform(0, 1.5))
+            time.sleep(min(wait, 20) + random.uniform(0, 1.5))
             continue
         r.raise_for_status()
         return r.json()

@@ -34,6 +34,7 @@ jobs:
 
       - name: Scan career boards
         env:
+          JOBRADAR_SLOW_MINUTES: "30"
           RESUME_TEXT: ${{ secrets.RESUME_TEXT }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
@@ -46,7 +47,7 @@ jobs:
         run: |
           git config user.name "jobradar-bot"
           git config user.email "jobradar-bot@users.noreply.github.com"
-          git add data/jobs.db data/dead_boards.json docs/index.html companies.json 2>/dev/null || git add data/jobs.db docs/index.html companies.json
+          git add data docs companies.json
           git commit -m "scan $(date -u +%Y-%m-%dT%H:%MZ)" || echo "no changes"
           git pull --rebase -X theirs origin main || true
           git push
