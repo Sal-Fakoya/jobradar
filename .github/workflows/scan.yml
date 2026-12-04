@@ -34,7 +34,8 @@ jobs:
 
       - name: Scan career boards
         env:
-          JOBRADAR_SLOW_MINUTES: "30"
+          JOBRADAR_SLOW_MINUTES: "15"
+          JOBRADAR_SKIP_ATS: "workday"   # Workday rate-limits GitHub's servers almost completely
           RESUME_TEXT: ${{ secrets.RESUME_TEXT }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}

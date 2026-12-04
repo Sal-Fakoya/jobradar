@@ -85,6 +85,9 @@ def main(argv=None):
     dead_path = ROOT / "data" / "dead_boards.json"
     dead = set(json.loads(dead_path.read_text())) if dead_path.exists() else set()
     boards = [b for b in boards if board_key(b) not in dead]
+    skip_ats = {a.strip() for a in os.environ.get("JOBRADAR_SKIP_ATS", "").split(",") if a.strip()}
+    if skip_ats:  # e.g. Workday blocks GitHub's servers, so the cloud scan leaves it to your laptop
+        boards = [b for b in boards if b["ats"] not in skip_ats]
     if args.only:
         boards = [b for b in boards if args.only.lower() in (b.get("company") or "").lower()]
     if args.limit:
