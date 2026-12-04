@@ -1,0 +1,4 @@
+[
+ {"ats": "oracle", "company": "JPMorgan Chase", "host": "jpmc.fa.oraclecloud.com", "site": "CX_1001", "public_base": "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/"},
+ {"ats": "eightfold", "company": "Netflix", "host": "explore.jobs.netflix.net", "domain": "netflix.com"}
+]

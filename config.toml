@@ -1,0 +1,41 @@
+# Job Radar settings
+
+[filters]
+# Remove any you don't want. Options:
+# "ML / AI", "Data Science", "Data Analytics", "Business Analytics", "Software Engineering", "Research"
+categories = ["ML / AI", "Data Science", "Data Analytics", "Business Analytics", "Software Engineering", "Research"]
+# "Internship", "Co-op", "Research"
+kinds = ["Internship", "Co-op", "Research"]
+us_only = true
+
+[alerts]
+# Email new roles scoring at least this much (0-100).
+min_score = 45
+# Only alert for these terms. Postings that don't state a term are still sent.
+terms = ["Spring 2027", "Summer 2027", "Fall 2027", "Winter 2027"]
+email_to = ""          # or set the ALERT_EMAIL_TO secret
+dashboard_url = ""     # e.g. https://YOURNAME.github.io/jobradar/
+
+[resume]
+path = "resume.pdf"    # local runs: resume.pdf or resume.txt in this folder. On GitHub use the RESUME_TEXT secret
+
+[run]
+workers = 24
+verbose = false
+
+[paths]
+database = "data/jobs.db"
+dashboard = "docs/index.html"
+
+[contacts]
+# Used for alumni search links and outreach drafts
+school = "UT Dallas"
+
+[llm]
+# Any OpenAI-compatible endpoint. Put the key in the LLM_API_KEY secret.
+# Gemini:  base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+# Groq:    base_url = "https://api.groq.com/openai/v1"  model = "llama-3.3-70b-versatile"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+model = "gemini-2.5-flash"
+min_score = 55        # only write playbooks for jobs at or above this match
+max_per_run = 15      # stays well inside free-tier limits
