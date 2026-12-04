@@ -21,6 +21,7 @@ path = "resume.pdf"    # local runs: resume.pdf or resume.txt in this folder. On
 
 [run]
 workers = 24
+slow_workers = 3       # Workday/Oracle/Eightfold rate-limit hard; keep this low
 verbose = false
 
 [paths]

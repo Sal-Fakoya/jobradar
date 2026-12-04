@@ -21,6 +21,14 @@ from . import dashboard, match, notify, playbook, store
 from .classify import classify
 from .fetchers import fetch_board
 
+import requests
+
+SLOW_ATS = {"workday", "oracle", "eightfold"}  # shared hosts that rate-limit per IP
+
+
+def board_key(b) -> str:
+    return f'{b["ats"]}:' + (b.get("slug") or b.get("domain") or f'{b.get("tenant")}/{b.get("site")}')
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -71,6 +79,9 @@ def main(argv=None):
     if extra.exists():
         known = {json.dumps(b, sort_keys=True) for b in boards}
         boards += [b for b in json.loads(extra.read_text()) if json.dumps(b, sort_keys=True) not in known]
+    dead_path = ROOT / "data" / "dead_boards.json"
+    dead = set(json.loads(dead_path.read_text())) if dead_path.exists() else set()
+    boards = [b for b in boards if board_key(b) not in dead]
     if args.only:
         boards = [b for b in boards if args.only.lower() in (b.get("company") or "").lower()]
     if args.limit:
@@ -83,12 +94,23 @@ def main(argv=None):
     new_jobs, ok_boards = [], set()
     err_by_ats: dict[str, list[str]] = {}
 
-    with ThreadPoolExecutor(max_workers=cfg["run"]["workers"]) as pool:
-        futs = {pool.submit(fetch_board, b): b for b in boards}
+    newly_dead = set()
+    fast_pool = ThreadPoolExecutor(max_workers=cfg["run"]["workers"])
+    slow_pool = ThreadPoolExecutor(max_workers=cfg["run"].get("slow_workers", 3))
+    with fast_pool, slow_pool:
+        futs = {(slow_pool if b["ats"] in SLOW_ATS else fast_pool).submit(fetch_board, b): b for b in boards}
         for i, fut in enumerate(as_completed(futs), 1):
             b = futs[fut]
             try:
                 jobs = fut.result()
+            except requests.HTTPError as e:
+                if e.response is not None and e.response.status_code == 404:
+                    newly_dead.add(board_key(b))  # board no longer exists; skip it from now on
+                    continue
+                errors += 1
+                msg = f"{type(e).__name__}: {str(e)[:160]}"
+                err_by_ats.setdefault(b["ats"], []).append(f'{b.get("company")}: {msg}')
+                continue
             except Exception as e:  # one broken board never stops the scan
                 errors += 1
                 msg = f"{type(e).__name__}: {str(e)[:160]}"
@@ -111,6 +133,10 @@ def main(argv=None):
                 print(f"  {i}/{len(boards)} boards, {kept} fitting roles so far")
                 con.commit()
 
+    if newly_dead:
+        dead_path.parent.mkdir(exist_ok=True)
+        dead_path.write_text(json.dumps(sorted(dead | newly_dead), indent=1))
+        print(f"{len(newly_dead)} boards no longer exist; skipping them from now on")
     store.mark_closed(con, ok_boards, started)
     con.commit()
 

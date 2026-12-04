@@ -10,7 +10,9 @@ downloaded for titles that pass the title filter, to keep runs fast and polite.
 from __future__ import annotations
 
 import html
+import random
 import re
+import time
 from datetime import datetime, timezone
 
 import requests
@@ -25,17 +27,31 @@ session = requests.Session()
 session.headers.update(UA)
 
 
+RETRY_STATUS = {429, 502, 503, 504}
+
+
+def _request(method, url, **kw):
+    """HTTP with polite retries: on 429/5xx, wait (Retry-After if given, else backoff) and try again."""
+    for attempt in range(5):
+        r = session.request(method, url, timeout=TIMEOUT, **kw)
+        if r.status_code in RETRY_STATUS and attempt < 4:
+            try:
+                wait = float(r.headers.get("Retry-After", ""))
+            except ValueError:
+                wait = 3 * 2 ** attempt
+            time.sleep(min(wait, 60) + random.uniform(0, 1.5))
+            continue
+        r.raise_for_status()
+        return r.json()
+
+
 def _get(url, **kw):
-    r = session.get(url, timeout=TIMEOUT, **kw)
-    r.raise_for_status()
-    return r.json()
+    return _request("GET", url, **kw)
 
 
 def _post(url, payload):
-    r = session.post(url, json=payload, timeout=TIMEOUT,
-                     headers={"Content-Type": "application/json", "Accept": "application/json"})
-    r.raise_for_status()
-    return r.json()
+    return _request("POST", url, json=payload,
+                    headers={"Content-Type": "application/json", "Accept": "application/json"})
 
 
 def strip_html(s: str | None) -> str:

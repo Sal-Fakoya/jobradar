@@ -74,17 +74,27 @@ RESPONSES = {
 
 
 class Fake:
-    def __init__(self, data):
-        self.data = data
+    def __init__(self, data, status=200):
+        self.data, self.status_code, self.headers = data, status, {}
 
     def raise_for_status(self):
-        pass
+        if self.status_code >= 400:
+            import requests
+            raise requests.HTTPError(f"{self.status_code} error", response=self)
 
     def json(self):
         return self.data
 
 
+throttled = {"n": 0}
+
+
 def route(url, **kw):
+    if "gone-co" in url:
+        return Fake({}, 404)
+    if "myworkdayjobs.com" in url and throttled["n"] == 0:
+        throttled["n"] += 1
+        return Fake({}, 429)  # Workday says slow down once
     for pat, data in RESPONSES.items():
         if re.search(pat, url):
             return Fake(data)
@@ -100,13 +110,14 @@ def main():
         {"ats": "ashby", "slug": "gamma", "company": "Gamma"},
         {"ats": "smartrecruiters", "slug": "delta", "company": "Delta"},
         {"ats": "workday", "tenant": "capitalone", "wd": "wd12", "site": "Capital_One", "company": "Capital One"},
+        {"ats": "greenhouse", "slug": "gone-co", "company": "Gone Co"},
     ]))
     shutil.copy(ROOT / "companies_extra.json", tmp / "companies_extra.json")
     (tmp / "resume.txt").write_text("Data Science student. Python, pandas, NumPy, SQL, PyTorch, scikit-learn, "
                                     "computer vision research, machine learning, statistics, Git.")
     (tmp / "data").mkdir()
-    fetchers.session.get = route
-    fetchers.session.post = lambda url, **kw: route(url)
+    fetchers.session.request = lambda method, url, **kw: route(url)
+    fetchers.time.sleep = lambda s: None
     run.ROOT = tmp
     playbook.requests.post = fake_post
     notify.requests.post = fake_post
@@ -124,6 +135,8 @@ def main():
     assert "Director, Data Engineering" not in titles
     assert "Data Analyst Intern" not in titles, "London role should be filtered (us_only)"
     assert len(rows) == 7, len(rows)
+    assert throttled["n"] == 1, "Workday 429 should have been retried"
+    assert "greenhouse:gone-co" in json.loads((tmp / "data/dead_boards.json").read_text())
     html = (tmp / "docs/index.html").read_text()
     assert "Copy message" in html and "Alumni at" in html
     assert "Capital One" in html and "JPMorgan Chase" in html
